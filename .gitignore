@@ -2,4 +2,7 @@ node_modules/
 out/
 .env
 .env.*
+
+*.zip
+public/*.mp3
 *.env
