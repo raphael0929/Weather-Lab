@@ -1,5 +1,6 @@
 import React from 'react';
-import {AbsoluteFill,Composition,Easing,Img,interpolate,random,spring,staticFile,useCurrentFrame,useVideoConfig} from 'remotion';
+import {AbsoluteFill,Composition,Easing,Img,interpolate,random,Sequence,spring,staticFile,useCurrentFrame,useVideoConfig} from 'remotion';
+import {Audio} from '@remotion/media';
 import {makeCallout} from '@remotion/shapes';
 import {linearTiming,TransitionSeries} from '@remotion/transitions';
 import {fade} from '@remotion/transitions/fade';
@@ -24,6 +25,11 @@ const schema=z.object({
  할인율:z.number().min(0).max(100),
  버튼:z.string(),
  강조색:zColor(),
+ 자막보이기:z.boolean(),
+ 자막:z.array(z.object({시작초:z.number().min(0).max(37.7).step(.1),끝초:z.number().min(0).max(37.7).step(.1),글:z.string(),음성:z.string()})),
+ 목소리크기:z.number().min(0).max(1).step(.05),
+ 읽기:z.enum(['요약','자막']),
+ 요약:z.array(z.object({시작초:z.number().min(0).max(37.7).step(.1),글:z.string(),음성:z.string()})),
 });
 type Props=z.infer<typeof schema>;
 type IconName=Props['포인트'][number]['아이콘'];
@@ -112,12 +118,12 @@ const CARDS=[
  {left:720,top:238,delay:20,end:28,turn:[16,4,15],from:[340,-820],to:[280,-900],tape:4},
  {left:1274,top:290,delay:32,end:26,turn:[15,-4,10],from:[680,380],to:[820,240],tape:-2},
 ];
-function Polaroids({폴라로이드제목,폴라로이드}:Props){
+function Polaroids({폴라로이드제목,폴라로이드,자막보이기}:Props){
  const frame=useCurrentFrame();
  const {fps,durationInFrames}=useVideoConfig();
  return <AbsoluteFill style={{background:`linear-gradient(115deg,#FBF6EC,${CREAM} 55%,#E3D2B8)`}}>
   <Rise style={{position:'absolute',left:0,right:0,top:66,textAlign:'center',fontSize:76,fontWeight:900,letterSpacing:-3}}>{폴라로이드제목}</Rise>
-  {폴라로이드.map((p,i)=>{
+  <AbsoluteFill style={{scale:자막보이기?.88:1,transformOrigin:'50% 160px'}}>{폴라로이드.map((p,i)=>{
    const c=CARDS[i];
    const come=spring({frame:frame-c.delay,fps,config:{damping:200},durationInFrames:26});
    const go=interpolate(frame,[durationInFrames-c.end,durationInFrames-1],[0,1],{...clamp,easing:Easing.in(Easing.cubic)});
@@ -128,7 +134,7 @@ function Polaroids({폴라로이드제목,폴라로이드}:Props){
     <div style={{height:546,overflow:'hidden',background:'#D8CBB8'}}><Img src={staticFile(p.사진)} style={{width:'100%',height:'100%',objectFit:'cover',objectPosition:'50% 40%'}}/></div>
     <div style={{height:98,display:'flex',alignItems:'center',justifyContent:'center',fontSize:46,fontWeight:700,letterSpacing:-1,whiteSpace:'nowrap'}}>{p.글}</div>
    </div>;
-  })}
+  })}</AbsoluteFill>
  </AbsoluteFill>;
 }
 
@@ -142,8 +148,8 @@ function Hero({브랜드,제품이름,한마디,포인트,강조색}:Props){
  </AbsoluteFill>;
 }
 
-// 특징 하나에 모델 한 명씩, 2초마다 바뀐다. 사진은 public 폴더의 파일 이름으로 고른다.
-const TURN=2;
+// 특징 하나에 모델 한 명씩, 3.2초마다 바뀐다. 사진은 public 폴더의 파일 이름으로 고른다.
+const TURN=3.2;
 function Models({모델사진}:Props){
  const frame=useCurrentFrame();
  const {fps}=useVideoConfig();
@@ -239,33 +245,53 @@ function Order(props:Props){
  </AbsoluteFill>;
 }
 
+// 화면 아래 자막. {할인율} {정가} {판매가}는 위의 가격 값으로 바뀐다.
+function Captions(props:Props){
+ const frame=useCurrentFrame();
+ const {fps}=useVideoConfig();
+ const t=frame/fps;
+ const now=props.자막.find((c)=>t>=c.시작초&&t<c.끝초);
+ if(!props.자막보이기||!now?.글) return null;
+ const text=now.글.replaceAll('{할인율}',String(props.할인율)).replaceAll('{정가}',won(props.정가)).replaceAll('{판매가}',won(salePrice(props)));
+ const show=Math.min(1,(t-now.시작초)/.2,(now.끝초-t)/.15);
+ return <div style={{position:'absolute',left:0,right:0,bottom:44,display:'flex',justifyContent:'center',opacity:show}}><span style={{background:'rgba(43,29,16,.86)',color:'white',borderRadius:20,padding:'10px 38px 16px',fontSize:48,fontWeight:700,letterSpacing:-1,lineHeight:1.3,maxWidth:1700,textAlign:'center',wordBreak:'keep-all'}}>{text}</span></div>;
+}
+
+// 읽기가 '요약'이면 장면 요약을, '자막'이면 자막 문장을 읽는다. public 폴더의 음성을 하나씩 튼다. 시작초를 옮기면 목소리도 함께 움직인다.
+function Voices({자막,요약,읽기,목소리크기}:Props){
+ const {fps}=useVideoConfig();
+ return <>{(읽기==='요약'?요약:자막).map((c,i)=>c.음성?<Sequence key={`${읽기}${i}`} name={`${읽기} 음성 ${i+1}`} from={Math.round(c.시작초*fps)} layout="none"><Audio src={staticFile(c.음성)} volume={목소리크기}/></Sequence>:null)}</>;
+}
+
 function BrightenVideo(props:Props){
  const {fps}=useVideoConfig();
  const change=<TransitionSeries.Transition presentation={fade({shouldFadeOutExitingScene:true})} timing={linearTiming({durationInFrames:FADE})}/>;
  return <AbsoluteFill style={{background:`linear-gradient(115deg,#FBF6EC,${CREAM} 55%,#E9DBC6)`,color:INK,fontFamily:FONT}}>
   <Photo/>
   <TransitionSeries>
-   <TransitionSeries.Sequence name="1 제품 소개" durationInFrames={3*fps+FADE}><Hero {...props}/></TransitionSeries.Sequence>
+   <TransitionSeries.Sequence name="1 제품 소개" durationInFrames={Math.round(3.5*fps)+FADE}><Hero {...props}/></TransitionSeries.Sequence>
    {change}
-   <TransitionSeries.Sequence name="2 특징과 모델 3명" durationInFrames={6*fps+FADE}><Points {...props}/></TransitionSeries.Sequence>
+   <TransitionSeries.Sequence name="2 특징과 모델 3명" durationInFrames={Math.round(9.6*fps)+FADE}><Points {...props}/></TransitionSeries.Sequence>
    {change}
-   <TransitionSeries.Sequence name="3 보습력·톤업 차트" durationInFrames={5*fps+FADE}><Charts {...props}/></TransitionSeries.Sequence>
+   <TransitionSeries.Sequence name="3 보습력·톤업 차트" durationInFrames={7*fps+FADE}><Charts {...props}/></TransitionSeries.Sequence>
    {change}
-   <TransitionSeries.Sequence name="4 폴라로이드 사진" durationInFrames={5*fps+FADE}><Polaroids {...props}/></TransitionSeries.Sequence>
+   <TransitionSeries.Sequence name="4 폴라로이드 사진" durationInFrames={Math.round(6.7*fps)+FADE}><Polaroids {...props}/></TransitionSeries.Sequence>
    {change}
-   <TransitionSeries.Sequence name="5 할인 가격" durationInFrames={4*fps+FADE}><Price {...props}/></TransitionSeries.Sequence>
+   <TransitionSeries.Sequence name="5 할인 가격" durationInFrames={Math.round(6.2*fps)+FADE}><Price {...props}/></TransitionSeries.Sequence>
    {change}
-   <TransitionSeries.Sequence name="6 주문 버튼" durationInFrames={3*fps}><Order {...props}/></TransitionSeries.Sequence>
+   <TransitionSeries.Sequence name="6 주문 버튼" durationInFrames={Math.round(4.7*fps)}><Order {...props}/></TransitionSeries.Sequence>
   </TransitionSeries>
+  <Captions {...props}/>
+  <Voices {...props}/>
  </AbsoluteFill>;
 }
 
 export function BrightenPromo(){
  return <Composition
-  id="ProductPromo"
+  id="ProductPromo2"
   component={BrightenVideo}
   schema={schema}
-  durationInFrames={780}
+  durationInFrames={1131}
   fps={30}
   width={1920}
   height={1080}
@@ -284,6 +310,32 @@ export function BrightenPromo(){
    할인율:30,
    버튼:'지금 주문하기',
    강조색:'#A8741F',
+   자막보이기:true,
+   목소리크기:1,
+   읽기:'요약',
+   요약:[
+    {시작초:0.4,글:'브라이튼, 브라이트닝 수분 크림.',음성:'injoon-summary/01.mp3'},
+    {시작초:3.8,글:'수분은 촉촉하게,',음성:'injoon-summary/02.mp3'},
+    {시작초:7,글:'피부 톤은 화사하게,',음성:'injoon-summary/03.mp3'},
+    {시작초:10.2,글:'아침저녁, 매일 쓰는 크림이에요.',음성:'injoon-summary/04.mp3'},
+    {시작초:13.6,글:'보습력과 톤업 변화를, 예시 그래프로 보여드려요.',음성:'injoon-summary/05.mp3'},
+    {시작초:21,글:'세 사람의 일상 속에, 브라이튼이 함께해요.',음성:'injoon-summary/06.mp3'},
+    {시작초:27.2,글:'삼십 퍼센트 할인해서, 이만 삼백 원입니다.',음성:'injoon-summary/07.mp3'},
+    {시작초:33.5,글:'지금 바로 주문하세요.',음성:'injoon-summary/08.mp3'},
+   ],
+   자막:[
+    {시작초:0.4,끝초:3.3,글:'촉촉하고 환한 하루, brighten',음성:'heami/01.mp3'},
+    {시작초:3.7,끝초:5.7,글:'건조한 날에도 촉촉하게',음성:'heami/02.mp3'},
+    {시작초:6.9,끝초:9.1,글:'칙칙해 보이는 날엔 화사하게',음성:'heami/03.mp3'},
+    {시작초:10.1,끝초:13,글:'아침에도 저녁에도, 매일 가볍게',음성:'heami/04.mp3'},
+    {시작초:13.4,끝초:16.8,글:'보습력과 톤업, 한눈에 살펴보세요',음성:'heami/05.mp3'},
+    {시작초:17.1,끝초:19.8,글:'화면의 숫자는 이해를 돕는 예시예요',음성:'heami/06.mp3'},
+    {시작초:20.5,끝초:23.3,글:'나이와 상관없이, 매일 함께',음성:'heami/07.mp3'},
+    {시작초:23.5,끝초:26.3,글:'바르는 순간, 기분까지 환하게',음성:'heami/08.mp3'},
+    {시작초:27.1,끝초:29.8,글:'지금 {할인율}% 할인된 가격으로',음성:'heami/09.mp3'},
+    {시작초:30.1,끝초:32.7,글:'{정가} 크림을 {판매가}에',음성:'heami/10.mp3'},
+    {시작초:33.4,끝초:37.2,글:'오늘부터 촉촉하고 환하게, 지금 만나보세요',음성:'heami/11.mp3'},
+   ],
   }}
  />;
 }
